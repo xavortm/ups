@@ -1,98 +1,178 @@
+<div align="center">
+
 # ups
 
-What's up and running on this machine? One table of local projects:
+**What's up and running on this machine?**
 
-- **DDEV** sites with their `*.ddev.site` URL (plus Mailpit and DB ports)
-- **Docker / OrbStack** containers with published ports and their compose folder
-- **Processes** listening on TCP ports, grouped by the folder they run from, with the dev tool
-  detected (vite, storybook, next, …) and the port you'd open ranked first: each port gets a quick
-  `GET /`, so a port serving a web page beats one that merely has a "dev-looking" number
-- **Watchers** that don't listen on a port (`tsc --watch`, `vitest`, `vite build --watch`) in your folders;
-  one-shot runs (`vite build`, `tsc -b`, `jest`, `vitest run`) are not watchers
-- **Homebrew services** (postgres, redis, …), shown with `postgres://`-style URLs, not `http://`
+One table of your local projects (dev servers, DDEV sites, containers, watchers) and the URL to open.
 
-Below the table, only when it matters:
+`macOS` · `Go` · `stdlib only`
 
-```
-⚠ boardgame-cf-sketch: left running, the terminal that started it is gone (kill 26580)
-⚠ playground: wanted :5173, got :5174 (:5173 is used by other-app)
-⚠ old-feature: its folder was deleted (kill 4242)
-```
+</div>
 
 ```
 $ ups
-NAME             URL                                  RUNS             FOLDER                                   PID
-astro-wp-test    https://astro-wp-test.ddev.site  +5  ddev wordpress   ~/code/fueled/astro-wp-test
-llmtodo          postgres://localhost:54329           docker postgres  ~/code/personal/llmtodo
-playground       http://localhost:5173            +5  vite, workerd    ~/code/personal/boardgame-cf/playground  7933 +1
+NAME             URL                                  RUNS             FOLDER       PID
+shop             https://shop.ddev.site           +5  ddev wordpress   ~/code/shop
+api              postgres://localhost:54329           docker postgres  ~/code/api
+web              http://localhost:5173            +5  vite, workerd    ~/code/web   7933 +1
 
-Claude Code sessions: boardgame-cf, scriber
-4 system/app listeners hidden (ups -a to show)
+Claude Code sessions: api, web
+⚠ old-demo: left running, the terminal that started it is gone (kill 26580)
 ```
+
+It finds **DDEV** sites, **Docker/OrbStack** containers, **processes** listening on TCP ports
+(grouped by folder, dev tool detected, the port serving a web page ranked first), **watchers**
+like `tsc --watch`, and **Homebrew services**. Warnings appear only when you can act on them:
+an orphaned server, a deleted folder, a bumped port.
 
 ## Usage
 
 ```sh
 ups               # everything running
-ups .             # just this project (its git repo; worktrees count as separate projects)
-ups url [path]    # print the best URL for a project, e.g. curl "$(ups url)/api/health"
-ups port 5173     # who is listening on a port (folder, git branch, command, start time)
+ups .             # just this project (git repo; worktrees are separate projects)
+ups url           # best URL for this project: curl "$(ups url)/api/health"
+ups port 5173     # who holds a port: folder, branch, command, start time
 ups stop .        # stop this project's dev servers, containers and DDEV sites
-ups stop :5173    # stop only the process on a port (not the rest of its folder)
-ups stop --all    # stop every dev item, plus DDEV's router (ddev poweroff)
+ups stop --all    # stop every dev item, plus DDEV's router
 ```
 
-`ups stop` only stops class `dev` items (below) and lists what it left alone, e.g. an agent CLI
-running in the same folder. `-n/--dry-run` shows the plan. Processes get SIGTERM and 5 seconds;
-one that won't exit is reported with the `kill -9` to use, never killed hard.
+Flags go anywhere: `-v` details (script, launcher, terminal pane, every port), `-a` include
+system/app listeners, `--json`, `-q` exit status only, `-n` dry run for `stop`.
 
-Flags, anywhere on the line: `-v/--verbose` (details, below), `-a/--all` (include system/app
-listeners; `ups stop` takes only the long `--all`, so a habitual `-a` stops nothing), `--json`, `-q/--quiet` (exit status only; it probes like a plain run, so both agree),
-`-n/--dry-run` (`stop` only).
+> [!TIP]
+> Exit status is `0` when something is running, `1` when nothing is, `2` on bad usage,
+> so `ups . -q || pnpm dev` starts a server only when needed.
 
-Each item has a class: `dev` (dev server, watcher, a project's container or DDEV site),
-`service` (Homebrew service, a container outside a compose project), `app` (a `.app`), `tool` (an agent CLI, Claude Code) or `system`.
-Your processes are the ones running from `$HOME` or a temp folder (`/tmp`, `$TMPDIR`, where
-agents start one-off servers) or started by Claude Code; the rest are system listeners.
-
-`ups -v` and `ups port <n>` show where each thing came from and every port:
-
-```
-playground
-  runs        vite, workerd
-  script      dev (package.json)
-  started by  mise run play          ← walked up the process tree to what you typed
-  terminal    herdr w4:p8            ← herdr/tmux/zellij pane, Claude Code session, or launchd job
-  ports
-    :5173   web        200 "boardgame-cf playground"  [::1] only (127.0.0.1 won't connect)
-    :49450  web        200 "boardgame-cf playground"
-    :9229   inspector  404
-    :49451  ephemeral  not HTTP
-```
-
-Ports bound to all interfaces also get a `lan` URL (your Wi-Fi IP) for testing from a phone.
-Exit status: `0` found, `1` nothing running / port free, `2` usage error, so `ups . -q || pnpm dev` works.
-"Found" means something you'd otherwise start: a dev server, a DDEV site, a container serving more than a
-database, cache or mail catcher. A lone watcher, a compose Postgres or a `login` callback port doesn't count.
-A watcher alone (`vitest --watch`, no port) doesn't count as running.
+> [!IMPORTANT]
+> `ups stop` only stops **dev** items (your dev servers, watchers, a project's containers or DDEV
+> site), never apps, services or agent CLIs. Processes get SIGTERM and 5 seconds; one that won't
+> exit is reported with the `kill -9` to run, never killed hard.
 
 ## For agents
 
-`ups . --json` gives each item's `url`, `ports[{port,url,role,bind,lan_url,http{status,content_type,title,not_http,tls},pid}]`
-(roles: web, db, cache, mail, inspector, ephemeral, other), `runs`, `pids`, full `command`,
-`launched_by`, `script`, `terminal`, `orphaned` (and `orphaned_pids`, the ones to kill), `folder_missing`, `expected_port` and `bumped_to` (the port asked for and the one got), `started`,
-`path`, `git{root,branch,worktree,main_root}`, `class`, `container` (docker), and `stop`: the
-command that stops it, on `dev` items only, so running every item's `stop` never quits an app. A `process` item with no `ports` is a watcher. Use it to reuse an already-running dev server instead of
-starting a second one, and `ups port <n>` to explain an "address already in use" error.
-JSON field names are stable; new fields may be added.
+Run `ups . --json` before starting a dev server to reuse one that's already up (`url`, `pids`,
+`command`), and `ups port <n>` to explain "address already in use".
+
+> [!NOTE]
+> The JSON is a stable interface: fields may be added, never renamed or removed.
+
+<details>
+<summary><b>Full agent reference</b>: commands, exit codes, JSON fields</summary>
+
+### Workflows
+
+| Situation | Run | Then |
+|---|---|---|
+| About to start a dev server | `ups . --json` | An item with `class: "dev"` and a `url` → reuse that URL, don't start another. |
+| Just need the URL | `ups url` | Prints one URL; exit `1` (and nothing on stdout) when no web server runs. |
+| Start only if needed | `ups . -q \|\| pnpm dev` | `-q` probes like a plain run, so the exit status is reliable. |
+| "address already in use" | `ups port <n> --json` | Shows who holds it (including system listeners). Stop it only if it's `dev`. |
+| Clean up after yourself | `ups stop . -n`, then `ups stop .` | Stops only `dev` items; prints what it left alone. |
+| Stop one server, not its folder | `ups stop :5173` | Narrowed to the process on that port. |
+| Server was left running | item `orphaned: true` | `kill` the `orphaned_pids`, not every pid in `pids`. |
+
+### Commands
+
+| Command | Output with `--json` | Exit status |
+|---|---|---|
+| `ups` | `[]Item` (`[]` when empty) | `0` something serving, `1` nothing |
+| `ups <path>` | `[]Item` for that project's git root | same |
+| `ups url [path]` | `{"url": "…"}` | `0` found, `1` no web URL |
+| `ups port <n>` | `[]Item` holding the port, system and internal included; `stop` is narrowed to that port | `0` taken, `1` free |
+| `ups stop <path\|:port>… \| --all` | no JSON (use each item's `stop` field instead) | `0` stopped, `1` nothing to stop or a stop failed |
+
+Any command exits `2` on a usage error (bad flag, path that isn't a folder).
+
+"Something serving" means a DDEV site, a `dev`/`service` process with a non-store port, or a
+container with a non-store port. A lone watcher, a compose Postgres or Mailpit, or a login
+callback port doesn't count. Timeouts count as serving (unknown is never a demotion).
+
+### Item
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Project name (folder, DDEV site, or container). |
+| `kind` | string | `ddev`, `docker`, `process`, or `claude` (a Claude Code session). |
+| `class` | string | `dev` (dev server, watcher, compose container, DDEV site: safe to stop), `service` (Homebrew service, container outside a project), `app` (`.app`), `tool` (agent CLI, Claude Code), `system`. |
+| `stop` | string | Shell command that stops it. Set on `dev` items only, so running every `stop` never quits an app. |
+| `url` | string | The URL to open: the best of `ports`. |
+| `ports` | Port[] | Best first: HTML page > other HTTP > not HTTP, then by role, then number. |
+| `runs` | string[] | Detected tools, e.g. `["vite", "workerd"]`, `["ddev wordpress"]`. |
+| `pids` | int[] | Processes only. |
+| `command` | string | Full command line of the process serving `url`. |
+| `started` | RFC 3339 | Processes only; earliest in the group. |
+| `path` | string | Project folder (or the `.app` bundle). |
+| `git` | object | `root`, `branch` (or `detached@abc1234`), `worktree` (bool), `main_root` (worktrees only). |
+| `status` | string | DDEV/Docker status. |
+| `image`, `container` | string | Docker only. |
+| `launched_by` | string | What was typed to start it, e.g. `mise run dev`. |
+| `script` | string | `package.json` script, e.g. `dev`. |
+| `terminal` | string | Where it runs: `herdr w4:p8`, `tmux %3`, `Claude Code (…)`, `launchd <label>`. |
+| `orphaned` | bool | The terminal or command that started it is gone. |
+| `orphaned_pids` | int[] | Which of `pids` were left running; kill these, not the rest. |
+| `folder_missing` | bool | Its working folder was deleted (e.g. a removed worktree). |
+| `expected_port` | int | Port its dev tool asked for, when it got another one. |
+| `bumped_to` | int | Port it got instead (not always the item's `url`). |
+| `system` | bool | Outside `$HOME`; hidden unless `-a`. |
+| `internal` | bool | Infrastructure (DDEV router, OrbStack proxy); only `ups port` shows it. |
+
+A `process` item with no `ports` is a watcher (`tsc --watch`, `vitest`). Empty fields are omitted.
+
+### Port
+
+| Field | Type | Meaning |
+|---|---|---|
+| `port` | int | Port number. |
+| `url` | string | `http://`, `https://` (if it answered over TLS), or `postgres://`-style for stores. |
+| `role` | string | `web`, `db`, `cache`, `mail`, `inspector` (Node debugger), `ephemeral` (OS-assigned), `other`. |
+| `bind` | string[] | `127.0.0.1`, `::1`, `*`. `::1` alone means `127.0.0.1` is refused; use `localhost`. |
+| `lan_url` | string | When bound to all interfaces: the URL from another device. |
+| `http` | object | Answer to `GET /`: `status`, `content_type`, `title`, `not_http`, `tls`. Absent if not probed or timed out. |
+| `pid` | int | Processes only: the process listening on it. |
+
+### Example
+
+```json
+[
+  {
+    "name": "web",
+    "kind": "process",
+    "class": "dev",
+    "stop": "kill 7933 7941",
+    "url": "http://localhost:5173",
+    "ports": [
+      {
+        "port": 5173,
+        "url": "http://localhost:5173",
+        "role": "web",
+        "bind": ["::1"],
+        "http": { "status": 200, "content_type": "text/html", "title": "Web" },
+        "pid": 7933
+      }
+    ],
+    "runs": ["vite"],
+    "pids": [7933, 7941],
+    "command": "node ~/code/web/node_modules/.bin/vite",
+    "started": "2026-12-07T09:12:44+02:00",
+    "path": "/Users/me/code/web",
+    "git": { "root": "/Users/me/code/web", "branch": "main" },
+    "launched_by": "pnpm dev",
+    "script": "dev",
+    "terminal": "tmux %3"
+  }
+]
+```
+
+</details>
 
 ## Develop
 
 ```sh
-mise run test     # go vet + go test
-mise run dev      # go run . (pass flags after --)
-mise run build    # -> bin/ups
-mise run install  # -> ~/.local/bin/ups (on PATH)
+mise run test      # go vet + go test
+mise run dev       # go run . (args after --)
+mise run install   # build to ~/.local/bin/ups
 ```
 
-macOS only for now. Missing tools (no Docker, no DDEV) are skipped, not errors.
+> [!WARNING]
+> macOS only for now (`lsof`, `ps`, `sysctl`). Missing tools (no Docker, no DDEV) are skipped.
