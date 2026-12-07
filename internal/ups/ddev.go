@@ -48,6 +48,7 @@ func parseDDEV(out []byte) ([]Item, error) {
 		items = append(items, Item{
 			Name:   p.Name,
 			Kind:   "ddev",
+			Class:  "dev",
 			URL:    url,
 			Ports:  ports, // the site's container ports (db, …) are added by mergeDDEV
 			Runs:   []string{strings.TrimSpace("ddev " + p.Type)},

@@ -78,10 +78,10 @@ func TestScopeSeparatesWorktrees(t *testing.T) {
 
 func TestByPortAndBestURL(t *testing.T) {
 	items := []Item{
-		{Name: "OrbStack", Kind: "process", Internal: true, runtime: true, Ports: []Port{{80, "", "web"}, {32222, "", "other"}}},
-		{Name: "ddev-router", Kind: "docker", Internal: true, Ports: []Port{{80, "http://localhost:80", "web"}}},
-		{Name: "db", Kind: "docker", URL: "postgres://localhost:5432", Ports: []Port{{5432, "postgres://localhost:5432", "db"}}},
-		{Name: "app", Kind: "process", URL: "http://localhost:5173", Ports: []Port{{5173, "http://localhost:5173", "web"}}},
+		{Name: "OrbStack", Kind: "process", Internal: true, runtime: true, Ports: []Port{{Port: 80, URL: "", Role: "web"}, {Port: 32222, URL: "", Role: "other"}}},
+		{Name: "ddev-router", Kind: "docker", Internal: true, Ports: []Port{{Port: 80, URL: "http://localhost:80", Role: "web"}}},
+		{Name: "db", Kind: "docker", URL: "postgres://localhost:5432", Ports: []Port{{Port: 5432, URL: "postgres://localhost:5432", Role: "db"}}},
+		{Name: "app", Kind: "process", URL: "http://localhost:5173", Ports: []Port{{Port: 5173, URL: "http://localhost:5173", Role: "web"}}},
 	}
 	if got := ByPort(items, 80); len(got) != 1 || got[0].Name != "ddev-router" {
 		t.Errorf("port 80 = %+v (container should win over runtime proxy)", got)
@@ -103,7 +103,7 @@ func TestByPortAndBestURL(t *testing.T) {
 func TestBestURLPrefersClosest(t *testing.T) {
 	web := func(name, path string, port int) Item {
 		u := "http://localhost:" + strconv.Itoa(port)
-		return Item{Name: name, Kind: "process", Path: path, URL: u, Ports: []Port{{port, u, "web"}}}
+		return Item{Name: name, Kind: "process", Path: path, URL: u, Ports: []Port{{Port: port, URL: u, Role: "web"}}}
 	}
 	items := []Item{
 		web("storybook", "/r/packages/ui", 6006),
@@ -125,9 +125,9 @@ func TestBestURLPrefersClosest(t *testing.T) {
 
 func TestMergeDDEV(t *testing.T) {
 	got := mergeDDEV([]Item{
-		{Name: "site", Kind: "ddev", URL: "https://site.ddev.site", Ports: []Port{{8026, "", "mail"}}},
-		{Name: "ddev-site", Kind: "docker", ddevSite: "site", Ports: []Port{{28832, "mysql://localhost:28832", "db"}}},
-		{Name: "ddev-gone", Kind: "docker", ddevSite: "gone", Ports: []Port{{1, "", "other"}}},
+		{Name: "site", Kind: "ddev", URL: "https://site.ddev.site", Ports: []Port{{Port: 8026, URL: "", Role: "mail"}}},
+		{Name: "ddev-site", Kind: "docker", ddevSite: "site", Ports: []Port{{Port: 28832, URL: "mysql://localhost:28832", Role: "db"}}},
+		{Name: "ddev-gone", Kind: "docker", ddevSite: "gone", Ports: []Port{{Port: 1, URL: "", Role: "other"}}},
 	})
 	if len(got) != 2 || len(got[0].Ports) != 2 || got[0].Ports[1].Port != 28832 || got[1].Name != "ddev-gone" {
 		t.Fatalf("got %+v", got)

@@ -12,8 +12,8 @@ func TestParseLsofListen(t *testing.T) {
 		"p13244\ncOrbStack\nf10\nn*:80\nf11\nn*:443\n")
 	got := parseLsofListen(out)
 	want := []listener{
-		{pid: 80321, cmd: "node", ports: []int{6006}},
-		{pid: 13244, cmd: "OrbStack", ports: []int{80, 443}},
+		{pid: 80321, cmd: "node", ports: []int{6006}, binds: map[int][]string{6006: {"127.0.0.1", "::1"}}},
+		{pid: 13244, cmd: "OrbStack", ports: []int{80, 443}, binds: map[int][]string{80: {"*"}, 443: {"*"}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
@@ -52,11 +52,11 @@ func TestDockerPorts(t *testing.T) {
 	got := dockerPorts("127.0.0.1:54329->5432/tcp, 127.0.0.1:8025-8026->8025-8026/tcp, " +
 		"0.0.0.0:8080->80/tcp, :::8080->80/tcp, 127.0.0.1:9001->9000/tcp, 9000/tcp")
 	want := []Port{
-		{54329, "postgres://localhost:54329", "db"},
-		{8025, "http://localhost:8025", "mail"},
-		{8026, "https://localhost:8026", "mail"},
-		{8080, "http://localhost:8080", "web"},
-		{9001, "localhost:9001", "other"},
+		{Port: 54329, URL: "postgres://localhost:54329", Role: "db", Bind: []string{"127.0.0.1"}},
+		{Port: 8025, URL: "http://localhost:8025", Role: "mail", Bind: []string{"127.0.0.1"}},
+		{Port: 8026, URL: "https://localhost:8026", Role: "mail", Bind: []string{"127.0.0.1"}},
+		{Port: 8080, URL: "http://localhost:8080", Role: "web", Bind: []string{"0.0.0.0", "::"}},
+		{Port: 9001, URL: "localhost:9001", Role: "other", Bind: []string{"127.0.0.1"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v\nwant %v", got, want)
@@ -70,10 +70,18 @@ func TestParseDockerPS(t *testing.T) {
 	out := []byte(`{"Names":"llmtodo-postgres-1","Ports":"127.0.0.1:54329->5432/tcp","Status":"Up 3 hours","Labels":"com.docker.compose.project=llmtodo,com.docker.compose.service=postgres,com.docker.compose.project.working_dir=/Users/a/code/llmtodo,desc=a, b"}
 {"Names":"ddev-x-db","Ports":"127.0.0.1:28832->3306/tcp","Status":"Up","Labels":"com.ddev.platform=ddev,com.ddev.site-name=x"}
 {"Names":"ddev-router","Ports":"127.0.0.1:80->80/tcp","Status":"Up","Labels":"com.ddev.platform=ddev"}
+{"Names":"ollama","Ports":"127.0.0.1:11434->11434/tcp","Status":"Up","Labels":""}
 `)
 	got := parseDockerPS(out)
-	if len(got) != 3 {
-		t.Fatalf("want 3 items, got %+v", got)
+	if len(got) != 4 {
+		t.Fatalf("want 4 items, got %+v", got)
+	}
+	// Only a compose project's container is "dev" (stoppable); a standalone
+	// one is a service, and infra is system.
+	for i, want := range []string{"dev", "dev", "system", "service"} {
+		if got[i].Class != want {
+			t.Errorf("%s: class %q, want %q", got[i].Container, got[i].Class, want)
+		}
 	}
 	it := got[0]
 	if it.Name != "llmtodo" || it.Runs[0] != "docker postgres" || it.Path != "/Users/a/code/llmtodo" ||
@@ -82,6 +90,9 @@ func TestParseDockerPS(t *testing.T) {
 	}
 	if got[1].ddevSite != "x" || got[1].Internal {
 		t.Errorf("ddev site container = %+v", got[1])
+	}
+	if !IsDDEVSiteContainer(got[1]) || IsDDEVSiteContainer(got[0]) {
+		t.Error("IsDDEVSiteContainer")
 	}
 	if !got[2].Internal {
 		t.Errorf("ddev-router should be internal: %+v", got[2])
@@ -100,7 +111,7 @@ func TestParseDDEV(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 1 || got[0].Name != "site" || got[0].URL != "https://site.ddev.site" ||
-		!reflect.DeepEqual(got[0].Ports, []Port{{8026, "https://site.ddev.site:8026", "mail"}}) {
+		!reflect.DeepEqual(got[0].Ports, []Port{{Port: 8026, URL: "https://site.ddev.site:8026", Role: "mail"}}) {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -109,14 +120,14 @@ func TestGroupProcesses(t *testing.T) {
 	home := "/Users/a"
 	early, late := time.Unix(1000, 0), time.Unix(2000, 0)
 	got := groupProcesses([]proc{
-		{listener: listener{7933, "node", []int{9229, 62264, 5173}}, cwd: home + "/code/bg/playground", exe: "node",
+		{listener: listener{pid: 7933, cmd: "node", ports: []int{9229, 62264, 5173}}, cwd: home + "/code/bg/playground", exe: "node",
 			args: "node /Users/a/code/bg/node_modules/.pnpm/vite@8.3.8_esbuild@0.28.2/node_modules/vite/bin/vite.js", started: &late},
-		{listener: listener{7935, "workerd", []int{62265}}, cwd: home + "/code/bg/playground",
+		{listener: listener{pid: 7935, cmd: "workerd", ports: []int{62265}}, cwd: home + "/code/bg/playground",
 			exe: home + "/code/bg/node_modules/.bin/workerd", args: home + "/code/bg/node_modules/.bin/workerd serve", started: &early},
-		{listener: listener{82512, "2.1.330", []int{55112}}, cwd: home + "/code/x", exe: "claude", args: "claude"},
-		{listener: listener{98830, "llmtodo", []int{7878}}, cwd: "/", exe: home + "/Applications/llmtodo.app/Contents/MacOS/llmtodo"},
-		{listener: listener{845, "rapportd", []int{49312}}, cwd: "/", exe: "/usr/libexec/rapportd", args: "/usr/libexec/rapportd"},
-		{listener: listener{13244, "OrbStack Helper", []int{80}}, cwd: "/", exe: "/Applications/OrbStack.app/Contents/MacOS/OrbStack Helper"},
+		{listener: listener{pid: 82512, cmd: "2.1.330", ports: []int{55112}}, cwd: home + "/code/x", exe: "claude", args: "claude"},
+		{listener: listener{pid: 98830, cmd: "llmtodo", ports: []int{7878}}, cwd: "/", exe: home + "/Applications/llmtodo.app/Contents/MacOS/llmtodo"},
+		{listener: listener{pid: 845, cmd: "rapportd", ports: []int{49312}}, cwd: "/", exe: "/usr/libexec/rapportd", args: "/usr/libexec/rapportd"},
+		{listener: listener{pid: 13244, cmd: "OrbStack Helper", ports: []int{80}}, cwd: "/", exe: "/Applications/OrbStack.app/Contents/MacOS/OrbStack Helper"},
 	}, home)
 
 	if len(got) != 5 {
@@ -169,5 +180,14 @@ func TestIsContainerRuntime(t *testing.T) {
 		if got := isContainerRuntime(cmd); got != want {
 			t.Errorf("isContainerRuntime(%q) = %v", cmd, got)
 		}
+	}
+}
+
+func TestParsePsLongLine(t *testing.T) {
+	// One command line past any scanner cap must not drop the rows after it.
+	out := []byte("1 java -cp " + strings.Repeat("x", 2<<20) + "\n2 node vite.js\n3 last-without-newline")
+	m := parsePs(out)
+	if len(m) != 3 || m[2] != "node vite.js" || m[3] != "last-without-newline" {
+		t.Errorf("got %d rows, m[2]=%q m[3]=%q", len(m), m[2], m[3])
 	}
 }

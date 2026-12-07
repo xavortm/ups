@@ -23,9 +23,13 @@ func Scope(items []Item, dir, home string) []Item {
 	var out []Item
 	for _, it := range items {
 		var in bool
-		if g != nil && it.Git != nil {
+		switch {
+		case it.FolderMissing:
+			// Its folder is gone (a deleted worktree): no project holds it.
+			// It shows in `ups` with a warning, and `ups stop --all` stops it.
+		case g != nil && it.Git != nil:
 			in = it.Git.Root == g.Root
-		} else {
+		default:
 			in = it.Path == root || under(it.Path, root)
 		}
 		if in {
@@ -73,7 +77,7 @@ func BestURL(items []Item, dir string) string {
 		if !ok || it.Internal || it.URL == "" {
 			continue
 		}
-		if it.Kind != "ddev" && (len(it.Ports) == 0 || it.Ports[0].Role != "web") {
+		if it.Kind != "ddev" && !servesWeb(it) {
 			continue
 		}
 		tier := 2
@@ -89,6 +93,17 @@ func BestURL(items []Item, dir string) string {
 		}
 	}
 	return best
+}
+
+// servesWeb: the item's URL is one of its web ports. A container's ports
+// keep docker's order (postgres before the web app), so not just the first.
+func servesWeb(it Item) bool {
+	for _, p := range it.Ports {
+		if p.Role == "web" && p.URL == it.URL {
+			return true
+		}
+	}
+	return false
 }
 
 func less(a, b [3]int) bool {

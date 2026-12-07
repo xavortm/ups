@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -29,12 +30,63 @@ type dockerPS struct {
 	Status string
 }
 
-func collectDocker(ctx context.Context, _ Options) ([]Item, error) {
+func collectDocker(ctx context.Context, opt Options) ([]Item, error) {
 	out, err := run(ctx, "docker", "ps", "--format", "json")
 	if err != nil {
 		return nil, err
 	}
-	return parseDockerPS(out), nil
+	items := parseDockerPS(out)
+	classifyDocker(items, opt.Home)
+	if !opt.NoProbe {
+		probeDocker(ctx, items)
+	}
+	return items, nil
+}
+
+// classifyDocker: a compose stack outside your folders (a Docker Desktop
+// extension, /opt/monitoring) is a service, never stopped as dev.
+func classifyDocker(items []Item, home string) {
+	for i, it := range items {
+		if it.Class == "dev" && it.ddevSite == "" && !yours(it.Path, home) {
+			items[i].Class = "service"
+		}
+	}
+}
+
+// probeDocker fills Port.HTTP for published http:// ports of containers.
+func probeDocker(ctx context.Context, items []Item) {
+	var targets []probeTarget
+	for _, it := range items {
+		for _, p := range it.Ports {
+			if !it.Internal && (strings.HasPrefix(p.URL, "http://") || p.Role == "other") {
+				targets = append(targets, probeTarget{port: p.Port, binds: p.Bind})
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	got := probeAll(ctx, targets)
+	for i := range items {
+		for j := range items[i].Ports {
+			p := items[i].Ports[j]
+			if h, ok := got[probeTarget{port: p.Port, binds: p.Bind}.key()]; ok && !items[i].Internal {
+				items[i].Ports[j].HTTP = h
+				if p.Role == "other" && (h.Page() || speaksHTTP(h)) {
+					// An unknown port that answers HTTP: the app's.
+					items[i].Ports[j].Role = "web"
+					items[i].Ports[j].URL = fmt.Sprintf("http://localhost:%d", p.Port)
+				}
+				if p.Role == "web" && h.NotHTTP {
+					items[i].Ports[j].Role = "other" // gRPC or raw TCP on 8080
+				}
+				if h.TLS {
+					items[i].Ports[j].URL = strings.Replace(items[i].Ports[j].URL, "http://", "https://", 1)
+				}
+			}
+		}
+		items[i].URL = bestPortURL(items[i].Ports)
+	}
 }
 
 func parseDockerPS(out []byte) []Item {
@@ -52,22 +104,27 @@ func parseDockerPS(out []byte) []Item {
 			name, runs = p, "docker "+s
 		}
 		it := Item{
-			Name:   name,
-			Kind:   "docker",
-			Runs:   []string{runs},
-			Ports:  dockerPorts(c.Ports),
-			Image:  c.Image,
-			Path:   labels["com.docker.compose.project.working_dir"],
-			Status: c.Status,
+			Name:      name,
+			Kind:      "docker",
+			Class:     "service", // a standalone container (ollama, a buildx builder)
+			Container: c.Names,
+			Runs:      []string{runs},
+			Ports:     dockerPorts(c.Ports),
+			Image:     c.Image,
+			Path:      labels["com.docker.compose.project.working_dir"],
+			Status:    c.Status,
 		}
 		it.URL = bestPortURL(it.Ports)
+		if it.Path != "" || labels["com.ddev.site-name"] != "" {
+			it.Class = "dev" // a compose project's or DDEV site's container
+		}
 		// DDEV site containers get merged into the DDEV site (see mergeDDEV);
 		// the shared ones (router, ssh-agent) are infrastructure.
 		if labels["com.ddev.platform"] == "ddev" {
 			if site := labels["com.ddev.site-name"]; site != "" {
 				it.ddevSite = site
 			} else {
-				it.Internal = true
+				it.Internal, it.Class = true, "system"
 			}
 		}
 		items = append(items, it)
@@ -94,7 +151,7 @@ func parseLabels(s string) map[string]string {
 // into one Port per published host port. Unpublished ports are skipped.
 func dockerPorts(ports string) []Port {
 	var out []Port
-	seen := map[int]bool{}
+	seen := map[int]int{} // host port -> index in out
 	for _, mapping := range strings.Split(ports, ", ") {
 		host, container, ok := strings.Cut(mapping, "->")
 		if !ok {
@@ -105,12 +162,16 @@ func dockerPorts(ports string) []Port {
 			continue
 		}
 		cFrom, _, _ := portRange(strings.SplitN(container, "/", 2)[0])
+		bind := hostOf(host) // "127.0.0.1", "0.0.0.0", "::"
 		for p := hostFrom; p <= hostTo; p++ {
-			if seen[p] {
+			if i, ok := seen[p]; ok { // same port on IPv4 and IPv6
+				if !slices.Contains(out[i].Bind, bind) {
+					out[i].Bind = append(out[i].Bind, bind)
+				}
 				continue
 			}
-			seen[p] = true
-			port := Port{Port: p, URL: fmt.Sprintf("localhost:%d", p), Role: "other"}
+			seen[p] = len(out)
+			port := Port{Port: p, URL: fmt.Sprintf("localhost:%d", p), Role: "other", Bind: []string{bind}}
 			if known, ok := containerPorts[cFrom+(p-hostFrom)]; ok {
 				port.URL = fmt.Sprintf("%s://localhost:%d", known.scheme, p)
 				port.Role = known.role
