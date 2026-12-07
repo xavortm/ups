@@ -4,11 +4,13 @@
 
 **What's up and running on this machine?**
 
-One table of your local projects (dev servers, DDEV sites, containers, watchers) and the URL to open.
-
 `macOS` · `Go` · `stdlib only`
 
 </div>
+
+You start a dev server in one terminal, a DDEV site in another, a database in Docker, and an hour
+later you can't remember what's still running or which port it ended up on. `ups` puts it all in
+one table, with the URL to open.
 
 ```
 $ ups
@@ -21,41 +23,34 @@ Claude Code sessions: api, web
 ⚠ old-demo: left running, the terminal that started it is gone (kill 26580)
 ```
 
-It finds **DDEV** sites, **Docker/OrbStack** containers, **processes** listening on TCP ports
-(grouped by folder, dev tool detected, the port serving a web page ranked first), **watchers**
-like `tsc --watch`, and **Homebrew services**. Warnings appear only when you can act on them:
-an orphaned server, a deleted folder, a bumped port.
+It picks up DDEV sites, Docker and OrbStack containers, dev servers and anything else listening on
+a port, watchers like `tsc --watch`, and Homebrew services. If something needs your attention, such
+as a server left running after its terminal closed, it tells you underneath.
 
 ## Usage
 
 ```sh
 ups               # everything running
-ups .             # just this project (git repo; worktrees are separate projects)
-ups url           # best URL for this project: curl "$(ups url)/api/health"
-ups port 5173     # who holds a port: folder, branch, command, start time
+ups .             # just this project
+ups url           # the URL to open for this project
+ups port 5173     # what's using a port
 ups stop .        # stop this project's dev servers, containers and DDEV sites
-ups stop --all    # stop every dev item, plus DDEV's router
+ups stop --all    # stop all of them
 ```
 
-Flags go anywhere: `-v` details (script, launcher, terminal pane, every port), `-a` include
-system/app listeners, `--json`, `-q` exit status only, `-n` dry run for `stop`.
+Add `-v` for more detail, `-a` to include system listeners, or `--json` for scripts.
 
-> [!TIP]
-> Exit status is `0` when something is running, `1` when nothing is, `2` on bad usage,
-> so `ups . -q || pnpm dev` starts a server only when needed.
+`ups stop` only touches your dev work: dev servers, watchers, and a project's containers and DDEV
+sites. Apps, background services and agent CLIs are left alone. Add `-n` to see what it would stop.
 
-> [!IMPORTANT]
-> `ups stop` only stops **dev** items (your dev servers, watchers, a project's containers or DDEV
-> site), never apps, services or agent CLIs. Processes get SIGTERM and 5 seconds; one that won't
-> exit is reported with the `kill -9` to run, never killed hard.
+The exit status says whether anything is running, so `ups . -q || pnpm dev` starts your server only
+when it isn't up already.
 
 ## For agents
 
-Run `ups . --json` before starting a dev server to reuse one that's already up (`url`, `pids`,
-`command`), and `ups port <n>` to explain "address already in use".
-
-> [!NOTE]
-> The JSON is a stable interface: fields may be added, never renamed or removed.
+Coding agents can run `ups . --json` to reuse a dev server that's already running instead of
+starting a second one, and `ups port <n>` to find out what's holding a port. The JSON fields are
+stable: new ones may be added, existing ones won't change.
 
 <details>
 <summary><b>Full agent reference</b>: commands, exit codes, JSON fields</summary>
@@ -174,5 +169,4 @@ mise run dev       # go run . (args after --)
 mise run install   # build to ~/.local/bin/ups
 ```
 
-> [!WARNING]
-> macOS only for now (`lsof`, `ps`, `sysctl`). Missing tools (no Docker, no DDEV) are skipped.
+It's macOS only for now. Docker and DDEV are optional: whatever isn't installed is skipped.
