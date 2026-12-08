@@ -27,6 +27,14 @@ It picks up DDEV sites, Docker and OrbStack containers, dev servers and anything
 a port, watchers like `tsc --watch`, and Homebrew services. If something needs your attention, such
 as a server left running after its terminal closed, it tells you underneath.
 
+## Install
+
+```sh
+go install github.com/xavortm/ups@latest
+```
+
+This puts `ups` in `~/go/bin` (or your `$GOBIN`), so make sure that folder is on your `PATH`.
+
 ## Usage
 
 ```sh
